@@ -1,10 +1,16 @@
-// Floodlight Cup — boot and the one loop: input is read every frame, the world
-// advances in fixed 1/60 s steps (several in a slow frame, none in a fast one),
-// and the renderer paints what is there. The game moves between four screens:
-// title, play, paused and full time.
+// Floodlight Cup v2 — boot and the one loop: input is read every frame, the
+// world advances in fixed 1/60 s steps (several in a slow frame, none in a
+// fast one), and the renderer paints what is there. The game moves between
+// four screens: title, play, paused and full time.
 //
-// ?seed=N fixes the kickoff jitter. ?shot=start|play|end (with &seed=N) stages
-// that scene instead of running the loop, paints it twice and sets
+// The simulation and the feel layer run on separate randomness: the world
+// uses the seeded match PRNG, the FX layer its own (seed XOR a constant),
+// so ?seed=N is bit-identical at any display rate. Slow-mo hitstop scales
+// the accumulator increment only — physics still advances in exact 1/60 s
+// steps.
+//
+// ?seed=N fixes the kickoff jitter. ?shot=start|play|end (with &seed=N)
+// stages that scene instead of running the loop, paints it twice and sets
 // window.__shotReady for a screenshot.
 import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
@@ -13,6 +19,8 @@ import {
   ACTION_CONFIRM, ACTION_MUTE, ACTION_PASS, ACTION_PAUSE, ACTION_SHOOT, createInput,
 } from './input.js';
 import { createRenderer, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+import { createAudio } from './audio.js';
+import { createFx } from './fx.js';
 import { stageShot } from './shots.js';
 
 /** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
@@ -28,59 +36,16 @@ const status = document.getElementById('status');
 const random = createRandom(seed);
 const world = createWorld(random);
 const renderer = createRenderer(canvas);
+const audio = createAudio();
+const fx = createFx(seed);
 
-// ---- sound: tiny WebAudio bleeps, no audio files ----
-
-let audio = null;
 let muted = false;
-
-function beep(freq, seconds, type, gain) {
-  if (muted) return;
-  try {
-    audio = audio ?? new (window.AudioContext || window.webkitAudioContext)();
-    const osc = audio.createOscillator();
-    const amp = audio.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    amp.gain.setValueAtTime(gain, audio.currentTime);
-    amp.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + seconds);
-    osc.connect(amp);
-    amp.connect(audio.destination);
-    osc.start();
-    osc.stop(audio.currentTime + seconds);
-  } catch {
-    // Sound is garnish: a browser without audio still plays the game.
-  }
-}
-
-function whistle() {
-  beep(2200, 0.12, 'square', 0.05);
-  setTimeout(() => beep(2200, 0.25, 'square', 0.05), 140);
-}
-
-// ---- boot ----
-
-function readBest() {
-  try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveBest(value) {
-  try {
-    window.localStorage.setItem(BEST_KEY, String(value));
-  } catch {
-    // Storage can be off (private windows): the best result then lasts this visit only.
-  }
-}
 
 function runShot(name) {
   const scene = stageShot(name, world);
   let painted = 0;
   function paint() {
-    renderer.draw(world.state, scene.screen, scene.best);
+    renderer.draw(world.state, scene.screen, scene.best, { fx });
     painted += 1;
     if (painted < 2) requestAnimationFrame(paint);
     else window.__shotReady = true;
@@ -94,6 +59,23 @@ function runGame() {
   let best = readBest();
   let accumulator = 0;
   let last = performance.now();
+  let fxNow = 0;
+
+  function readBest() {
+    try {
+      return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function saveBest(value) {
+    try {
+      window.localStorage.setItem(BEST_KEY, String(value));
+    } catch {
+      // Storage can be off (private windows): the best result then lasts this visit only.
+    }
+  }
 
   // Screen readers (and anyone watching the page's text) hear the screen changes and each goal.
   function announce(message) {
@@ -101,11 +83,12 @@ function runGame() {
   }
 
   function startGame() {
+    audio.unlock();
     world.reset();
     accumulator = 0;
     screen = SCREEN_PLAY;
-    whistle();
-    announce('Playing. Ember FC versus Harbor Utd, two minutes.');
+    audio.whistle('kickoff');
+    announce('Playing. Ember FC versus Crown Athletic, ninety seconds.');
   }
 
   function endGame() {
@@ -115,22 +98,59 @@ function runGame() {
       best = margin;
       saveBest(best);
     }
-    whistle();
-    announce(`Full time. Ember ${world.state.score.home}, Harbor ${world.state.score.away}.`);
+    audio.whistle('full');
+    announce(`Full time. Ember ${world.state.score.home}, Crown ${world.state.score.away}.`);
+  }
+
+  /** Turn simulation events into sound and feel. */
+  function drainEvents() {
+    const events = world.state.events;
+    if (events.length === 0) return;
+    for (const event of events.splice(0, events.length)) {
+      if (event.type === 'kick') audio.kick(event.power || 600);
+      else if (event.type === 'pass') audio.pass();
+      else if (event.type === 'chain') {
+        audio.chain(event.count);
+        fx.popup(`ONE-TOUCH x${event.count + 1}!`, world.state.ball.x, world.state.ball.y - 40, '#ffd166');
+      } else if (event.type === 'strike') {
+        audio.strike();
+        fx.addTrauma(0.5);
+        fx.hitstop(0.26);
+        fx.popup('FLOODLIGHT STRIKE!', world.state.ball.x, world.state.ball.y - 44, '#ffd166');
+      } else if (event.type === 'goal') {
+        audio.goal();
+        fx.addTrauma(0.85);
+        fx.hitstop(0.5);
+        const gx = event.team === 'home' ? 1190 : 90;
+        fx.confetti(gx, 360, ['#e5484d', '#ffd166', '#f8fafc']);
+      } else if (event.type === 'replay') {
+        audio.replayWhoosh();
+      } else if (event.type === 'post') {
+        audio.post();
+        audio.nearMiss();
+        fx.addTrauma(0.45);
+        fx.hitstop(0.2);
+      } else if (event.type === 'board') {
+        audio.board();
+      } else if (event.type === 'tackle') {
+        audio.tackle();
+        fx.turfPuff(world.state.ball.x, world.state.ball.y);
+      }
+    }
   }
 
   function handleActions(actions) {
     if (actions & ACTION_MUTE) {
-      muted = !muted;
+      muted = audio.toggleMute();
       announce(muted ? 'Sound off.' : 'Sound on.');
     }
-    // Space, Enter, R or a click all kick off / restart; only Space and the click
-    // also count as game actions, and those are read by step(), not here.
-    if (actions & (ACTION_CONFIRM | ACTION_SHOOT | ACTION_PASS) && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startGame();
-    else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
+    if (actions & (ACTION_CONFIRM | ACTION_SHOOT | ACTION_PASS)
+      && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) {
+      startGame();
+    } else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
       screen = SCREEN_PAUSED;
       announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
+    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM | ACTION_SHOOT) && screen === SCREEN_PAUSED) {
       screen = SCREEN_PLAY;
       announce('Playing.');
     }
@@ -138,38 +158,45 @@ function runGame() {
 
   function step(actions) {
     if (screen === SCREEN_TITLE) {
-      world.step(STEP, { x: 0, y: 0 }, 0, true);
+      world.step(STEP, { x: 0, y: 0 }, 0, { shoot: false }, true);
       return;
     }
     const move = input.direction();
-    const shot = actions & ACTION_SHOOT ? 1 : 0;
-    const pass = actions & ACTION_PASS ? 2 : 0;
-    const events = world.step(STEP, move, shot | pass, false);
+    const held = { shoot: input.shootHeld() };
+    const shotBit = actions & ACTION_SHOOT ? 1 : 0;
+    const passBit = actions & ACTION_PASS ? 2 : 0;
+    const events = world.step(STEP, move, shotBit | passBit, held, false);
+    drainEvents();
     if (events & EVENT_OVER) endGame();
     else if (events & EVENT_GOAL) {
-      if (world.state.lastGoal === 'home') beep(660, 0.4, 'triangle', 0.08);
-      else beep(220, 0.4, 'sawtooth', 0.05);
       announce(world.state.message);
     }
   }
 
   function frame(now) {
     requestAnimationFrame(frame);
-    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    const realDt = Math.min((now - last) / 1000, MAX_FRAME);
     last = now;
-    // Actions are read exactly once per frame and shared: handleActions takes the
-    // menu keys, step() takes the shoot/pass bits, neither starves the other.
+    fxNow += realDt;
+    fx.step(realDt, fxNow);
+    // Slow-mo scales how fast the simulation clock runs in real time.
+    accumulator += realDt * fx.timeScale();
+    // Actions are read exactly once per frame and shared: handleActions takes
+    // the menu keys, step() takes the shoot/pass bits, neither starves the other.
     const actions = input.takeActions();
     handleActions(actions);
     if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
+      let guard = 0;
+      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY) && guard < 12) {
         step(actions);
         accumulator -= STEP;
+        guard += 1;
       }
+      if (guard >= 12) accumulator = 0;
     } else {
       accumulator = 0;
     }
-    renderer.draw(world.state, screen, best);
+    renderer.draw(world.state, screen, best, { fx });
   }
 
   // Leaving the tab pauses a running game rather than letting the clock run unseen.

@@ -1,11 +1,14 @@
-// Keyboard and mouse input, read once per frame as a movement vector plus the
-// edge-triggered actions (shoot, pass, confirm, pause, mute) the loop consumes.
+// Keyboard and mouse input for Floodlight Cup v2.
+// The whole game is WASD + Space + X (plus P pause, M mute, R rematch).
+// Space is special: the loop needs to know both the edge (pressed this frame)
+// and whether it is still held (charge / aim ribbon), so the held set is
+// exposed alongside the edge-triggered action bitmask.
 
-export const ACTION_SHOOT = 1;
-export const ACTION_PASS = 2;
-export const ACTION_CONFIRM = 4;
-export const ACTION_PAUSE = 8;
-export const ACTION_MUTE = 16;
+export const ACTION_SHOOT = 1; // Space pressed this frame (edge)
+export const ACTION_PASS = 2; // X pressed this frame (edge), or a click
+export const ACTION_CONFIRM = 4; // Enter / R
+export const ACTION_PAUSE = 8; // P / Escape
+export const ACTION_MUTE = 16; // M
 
 const MOVE_KEYS = {
   ArrowUp: [0, -1],
@@ -30,23 +33,23 @@ export function createInput(canvas) {
       return;
     }
     if (event.code === 'Space') {
-      actions |= ACTION_SHOOT;
+      if (!event.repeat) actions |= ACTION_SHOOT;
+      held.add('Space');
       event.preventDefault();
     } else if (event.code === 'KeyX') {
-      actions |= ACTION_PASS;
-    } else if (event.code === 'Enter') {
+      if (!event.repeat) actions |= ACTION_PASS;
+    } else if (event.code === 'Enter' || event.code === 'KeyR') {
       actions |= ACTION_CONFIRM;
     } else if (event.code === 'KeyP' || event.code === 'Escape') {
       actions |= ACTION_PAUSE;
     } else if (event.code === 'KeyM') {
       actions |= ACTION_MUTE;
-    } else if (event.code === 'KeyR') {
-      actions |= ACTION_CONFIRM;
     }
   }
 
   function onKeyUp(event) {
     held.delete(event.code);
+    if (event.code === 'Space') held.delete('Space');
   }
 
   function onPointerDown(event) {
@@ -65,6 +68,7 @@ export function createInput(canvas) {
       let x = 0;
       let y = 0;
       for (const code of held) {
+        if (!MOVE_KEYS[code]) continue;
         const [dx, dy] = MOVE_KEYS[code];
         x += dx;
         y += dy;
@@ -72,6 +76,10 @@ export function createInput(canvas) {
       if (x === 0 && y === 0) return { x: 0, y: 0 };
       const length = Math.hypot(x, y);
       return { x: x / length, y: y / length };
+    },
+    /** True while Space is held down (charge the shot, bend the ribbon). */
+    shootHeld() {
+      return held.has('Space');
     },
     /** The actions pressed since the last call; reading them clears them. */
     takeActions() {

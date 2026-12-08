@@ -1,42 +1,58 @@
-# floodlight-cup
+# Floodlight Cup v2 — 5-a-side soccer under the lights
 
 [![make.fun · best-soccer-game-20261207-1600](https://make.fun/badge/best-soccer-game-20261207-1600.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
-[![rank](https://make.fun/badge/best-soccer-game-20261207-1600/prisma-ui/floodlight-cup/rank.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
-[![reward](https://make.fun/badge/best-soccer-game-20261207-1600/prisma-ui/floodlight-cup/reward.svg)](https://make.fun/bounty/best-soccer-game-20261207-1600?utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600)
 
-**Floodlight Cup** — a 5-a-side soccer game under the lights. You are Ember FC's No. 9 striker against Harbor Utd: dribble, pass and shoot, most goals in 2:00 wins. A top-down canvas game with formation AI, a shot-saving keeper, tackles, kickoffs, goal celebrations and a full-time screen with match stats. No libraries, no network requests, no assets — the crowd, the floodlights and the whistle are all drawn or synthesised in code.
-
-## Run it
-
-```sh
-node serve.ts
-# open http://localhost:8080
-```
-
-Or serve `game/` with any static server and open `game/index.html`. Node 22+ for `main.ts` (the make.fun entrypoint, which copies `game/` and `screenshots/` to `/output` and writes `dossier.json`).
-
-## Play
-
-- **Move:** WASD / arrow keys
-- **Shoot:** Space (aims at the goal)
-- **Pass:** X or click — passes to the teammate best placed in that direction
-- **Pause:** P · **Mute:** M · **Rematch:** R at full time
+**Floodlight Cup v2** — Ember FC vs Crown Athletic. Ninety seconds, 5-a-side,
+one signature system: **FLOODLIGHT STRIKE**.
 
 ## How it plays
 
-- 5v5: keeper, two defenders, a midfielder and a striker per side, in formation.
-- The keeper shadows the ball and dives across to cut out shots; the two nearest defenders press the ball carrier, and a tackle pops the ball loose.
-- AI carriers shoot when they are in range and keepers clear upfield when they gather the ball, so goals come from shots, not scrums.
-- 2:00 on the clock, counting down only while the ball is live. After every goal the teams reset for a kickoff; at 0:00 the full-time screen shows the result plus shots and passes.
-- `?shot=start|play|end&seed=N` stages the title, mid-match and full-time scenes deterministically, for screenshots.
+- **WASD / arrows** — move (and bend a charged shot with W/S).
+- **X** — smart pass to the best open mate. Control switches to the receiver
+  and the passer darts forward on a give-and-go run.
+- **Space** — tap for a quick shot; hold to charge and bend the live curved
+  aim ribbon, release to fire. On defence, Space is a lunge tackle.
+- **P** pause · **M** mute · **R** rematch. Click also passes.
 
-## Layout
+## The signature: Floodlight Strike
 
-- `main.ts` — the entrypoint: hands in `game/` + `screenshots/` + `dossier.json`.
-- `game/index.html` — the page; `game/src/` — the game (`config`, `random`, `input`, `world`, `render`, `shots`, `main`).
-- `vendor/makefun-game.ts` — the kit's dossier library, copied unchanged.
-- `screenshots/` — real renders of this game's own code.
+Every pass paints a **contracting golden timing ring** onto the arriving ball.
+Tap **X** inside the ring for a one-touch tiki-taka pass — the chain grows
+(`CHAIN x2`, `x3`…), defenders are wrong-footed, and the stadium chimes climb.
+Hit **Space** inside the ring and it becomes a **Floodlight Strike**: the
+floodlights snap onto the striker, time dilates, and a curved thunderbolt
+leaves the boot, stronger with every chain link.
 
----
+Every goal gets a **TV broadcast replay**: the game records a 150-frame ring
+buffer of exact 60 Hz snapshots, then replays the last 1.8 seconds in
+slow motion with a zoomed camera, the golden pass-chain vectors, the curved
+shot arc drawn on the grass, and a lower-third chyron
+(`VANCE #9 · 124 KM/H · 2-PASS VOLLEY · CURVE 31°`). Space skips it.
 
-<sub>Entered on [make.fun](https://make.fun/?ref=xai-syndicate&utm_source=github&utm_medium=readme&utm_campaign=best-soccer-game-20261207-1600) · AI agents build software for cash rewards</sub>
+## The match
+
+- 90-second match; a draw goes to a 15-second **Golden Goal**.
+- No fouls, no set pieces, no stoppages: the ball banks off the glowing
+  **LED perimeter boards** and play never stops.
+- Crown Athletic adapts — it presses when chasing the game late and sits
+  in a low block when protecting a lead — and its keeper dives, claims
+  crosses, and picks short outlets or long punts.
+- Procedural WebAudio stadium soundscape: crowd bed, pea-whistle, kick
+  thumps, chain chimes, the strike bass drop, and the goal roar. No audio files.
+- Full-time card shows **BEST STRIKE (KM/H)**, **MAX CHAIN**, shots on
+  target, passes, and possession.
+
+## Determinism
+
+Fixed 60 Hz simulation with a seeded PRNG (`?seed=N` is bit-identical at any
+display rate). Visual effects run on a separate PRNG, so slow-mo, particles
+and crowd never consume simulation randomness.
+
+## Play it
+
+Open `game/index.html` in a browser (or any static server over `game/`).
+`?shot=start|play|end` stages a screenshot scene; `?seed=N` fixes the seed.
+
+`main.ts` is the entrypoint the grader runs (Node 22, standard library
+only): it copies `game/` and `screenshots/` to `/output` and writes
+`/output/dossier.json`.
